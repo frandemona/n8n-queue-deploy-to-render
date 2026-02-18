@@ -1,0 +1,90 @@
+services:
+  # 1. Queue Service (Must be a Service, not a Database)
+  - type: keyvalue
+    name: n8n-key-value
+    region: frankfurt # optional (defaults to oregon)
+    plan: free # choose appropriate plan based on your need
+    ipAllowList: [] # Internal connections only
+  
+  # 2. Main Web Service
+  - type: web
+    runtime: docker
+    name: n8n-main
+    healthCheckPath: /healthz
+    region: frankfurt
+    plan: free
+    branch: main
+    numInstances: 1
+    disk:
+      name: n8n-binary-data
+      mountPath: /home/node/.n8n/binaryData
+      sizeGB: 10
+    envVars:
+      # --- Database & Queue Config (Dynamic) ---
+      # 'fromDatabase' and 'fromService' link these services automatically
+      - key: DB_POSTGRESDB_HOST
+        fromDatabase:
+          name: n8n-postgres
+          property: host
+      - key: QUEUE_BULL_REDIS_HOST
+        fromService:
+          type: keyvalue
+          name: n8n-key-value
+          property: host
+      # ... include other connection vars (user, pass, port) here ...
+      # --- App Settings ---
+      - key: N8N_ENCRYPTION_KEY
+        generateValue: true
+      - key: EXECUTIONS_MODE
+        value: queue
+      - key: EXECUTIONS_PROCESS
+        value: main
+      - key: WEBHOOK_URL
+        value: https://n8n-main.onrender.com
+      - key: N8N_LOG_LEVEL
+        value: info
+      - key: GENERIC_TIMEZONE
+        value: Europe/Paris
+      - key: TZ
+        value: Europe/Paris
+  #3. Worker Service
+  - type: worker
+    runtime: docker
+    name: n8n-worker
+    region: frankfurt # optional (defaults to oregon)
+    plan: free # optional (defaults to starter)
+    branch: main # optional (defaults to master)
+    envVars:
+        # --- Database & Queue Config ---
+      - key: DB_POSTGRESDB_HOST
+        fromDatabase:
+          name: n8n-postgres
+          property: host
+      - key: QUEUE_BULL_REDIS_HOST
+        fromService:
+          type: keyvalue
+          name: n8n-key-value
+          property: host
+        # ... uses the same connection variables as the Main Service above ...
+        # --- App Settings ---
+      - key: N8N_ENCRYPTION_KEY
+        generateValue: true # IMPORTANT: Copy the Key from Main to Worker in Dashboard after deploy
+      - key: EXECUTIONS_MODE
+        value: queue
+      - key: EXECUTIONS_PROCESS
+        value: worker # <--- This defines the service as a Worker
+      - key: EXECUTIONS_TIMEOUT
+        value: 300
+      - key: GENERIC_TIMEZONE
+        value: Europe/Paris
+      - key: TZ
+        value: Europe/Paris
+      - key: QUEUE_HEALTH_CHECK_ACTIVE
+        value: true
+databases:
+  - name: n8n-postgres
+    databaseName: n8n
+    user: n8n
+    region: frankfurt # optional (defaults to oregon)
+    plan: free
+    ipAllowList: [] # Security: Blocks all external connections
